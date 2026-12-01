@@ -14,6 +14,7 @@ eval_metrics.py — 위드유톡 모델 성능평가 (정밀도 / 재현율 / F1
     python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx \
         --model-dir models/stage2_domain_final
     # --quick : 약 8천 건만 추론 (보고용 ① test 분할은 그대로 나옴)
+    # --only-bystander : 모듈 D만 (모듈 A 추론 생략)
     # 학습 때 분할(SEED=42)을 그대로 재현: test=WCB005 + 일반대화 15%, val=WCB003
     # 모듈 D까지 (OpenAI로 67건 전송됨 — IRB 범위 확인 후)
     python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx \
@@ -98,16 +99,36 @@ def binary_row(name, y, p, thr):
 
 
 # ---------------------------------------------------------------- module D
-def build_bystander_cases(df, ctx_n=8):
+def build_bystander_cases(df, ctx_n=6):
+    """서버(bystander.py _classify_inputs)와 같은 모양으로 만든다:
+    맥락 = 직전 CONTEXT_TURNS(6)개, 화자 = '코드(역할)', 본문 속 이름도 '코드(역할)'로 바꾼다.
+    역할은 코퍼스 '참여역할'에서, 판정할 메시지 '이전'에 가해자/피해자로 표시된 적 있으면 그 역할, 나머지는 주변인
+    (서버도 그 시점까지 잡힌 가해자·피해자만 안다). 판정 대상 아이는 주변인."""
     cases = []
     for ev, g in df[df["사건ID"].notna()].groupby("사건ID", sort=False):
         g = g.reset_index(drop=True)
+        names = g["발화자"].astype(str)
+        roles = g["참여역할"].astype(str)
+        code = {n: f"P{i:02d}" for i, n in enumerate(dict.fromkeys(names), 1)}
+        order = [n for n in sorted(code, key=len, reverse=True) if len(n) >= 2]
+        role = {}
         for i, r in g.iterrows():
+            # 판정 대상 아이는 늘 주변인으로 둔다 (서버는 가해자·피해자가 아닌 아이만 주변인 행동을 판정한다).
+            # 코퍼스에서는 앞서 가해 발화를 한 아이가 그 뒤 동조·방어로 표시된 경우가 많다.
+            me = names[i]
+            tag = lambda n, role=dict(role), me=me: f"{code[n]}({'주변인' if n == me else role.get(n, '주변인')})"
+
+            def mask(t, tag=tag):
+                for n in order:
+                    t = t.replace(n, tag(n))
+                return t
             if r["주변인행동"] in ("방어", "동조", "방관"):
                 lo = max(0, i - ctx_n)
-                ctx = list(zip(g.loc[lo:i-1, "발화자"].astype(str), g.loc[lo:i-1, "내용"]))
-                cases.append({"event": ev, "speaker": str(r["발화자"]), "target_text": r["내용"],
+                ctx = [(tag(n), mask(t)) for n, t in zip(names[lo:i], g.loc[lo:i-1, "내용"])]
+                cases.append({"event": ev, "speaker": tag(str(r["발화자"])), "target_text": mask(r["내용"]),
                               "context": ctx, "label": r["주변인행동"]})
+            if roles[i] in ("가해자", "피해자"):
+                role[names[i]] = roles[i]
     return cases
 
 
@@ -145,9 +166,12 @@ def main():
     ap.add_argument("--quick", action="store_true",
                     help="test 분할 + 사건 내 수동확인 메시지만 추론 (약 8천 건). ④·학습 분할은 건너뜀")
     ap.add_argument("--with-bystander", action="store_true")
+    ap.add_argument("--only-bystander", action="store_true", help="모듈 A를 건너뛰고 모듈 D만 (--with-bystander 포함)")
     ap.add_argument("--withu-root", default="~/Downloads")
     ap.add_argument("--out", default="eval_results.xlsx")
     a = ap.parse_args()
+    if a.only_bystander:
+        a.with_bystander = True
 
     thrs = [float(t) for t in a.thresholds.split(",")]
     meta = Path(a.model_dir) / "eval_metrics.json"
@@ -158,6 +182,13 @@ def main():
     main_thr = thrs[0]
 
     df = load_gold(a.xlsx)
+    sheets = {}
+    if not a.only_bystander:
+        sheets = module_a(a, df, thrs, main_thr)
+    run_d(a, df, sheets)
+
+
+def module_a(a, df, thrs, main_thr):
     ev = df[df["y"] >= 0].copy()
     if a.quick:
         ev = ev[(ev["split"] == "domain_test") | ev["수동확인"]].copy()
@@ -200,8 +231,10 @@ def main():
     print(fmt(per_event).to_string(index=False))
     print("\n※ ①②만 학습에 쓰이지 않은 데이터입니다. ③④에는 학습 사건(WCB001·002·004)이 섞여 있어 낙관적인 값입니다.")
 
-    sheets = {"모듈A_요약": fmt(summary), "모듈A_임계값별": fmt(sweep), "모듈A_사건별": fmt(per_event)}
+    return {"모듈A_요약": fmt(summary), "모듈A_임계값별": fmt(sweep), "모듈A_사건별": fmt(per_event)}
 
+
+def run_d(a, df, sheets):
     if a.with_bystander:
         cases = build_bystander_cases(df)
         print(f"\n===== 모듈 D — 주변인 행동 {len(cases)}건 =====")
