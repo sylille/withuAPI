@@ -608,6 +608,8 @@ source ~/.withu_secrets   # OPENAI_API_KEY
 python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx --only-bystander          # 모듈 D만. 67건이 OpenAI로 전송됨
 ```
 
+코퍼스의 홀자모(ㅋㅋ·ㅇㅈ·ㄹㅇ)는 첫가끝 자모(ᄏ U+110F)로 저장돼 있어(메시지 6,808개), 스크립트가 휴대폰 키보드 자모(ㅋ U+314B)로 바꿔 평가합니다. 12/1 첫 실행 결과는 바꾸기 전 값입니다 (`--raw-jamo`로 재현).
+
 **설정값 (환경변수)**
 
 | 변수 | 기본값 | 의미 |
