@@ -604,7 +604,8 @@ python test_short_text.py                  # 단위 테스트 (가짜 모델)
 
 ```bash
 python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx --model-dir models/stage2_domain_final --quick
-python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx --model-dir models/stage2_domain_final --with-bystander   # 67건이 OpenAI로 전송됨
+source ~/.withu_secrets   # OPENAI_API_KEY
+python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx --only-bystander          # 모듈 D만. 67건이 OpenAI로 전송됨
 ```
 
 **설정값 (환경변수)**
