@@ -600,6 +600,13 @@ python check_short_scores.py "ㅇㅇ" "왜"     # 직접 넣기
 python test_short_text.py                  # 단위 테스트 (가짜 모델)
 ```
 
+**모델 성능평가 — 정밀도·재현율·F1** — 골드 코퍼스로 모듈 A(메시지 단위)와 모듈 D(주변인 행동 67건)를 채점합니다. 학습 때 분할(`code/withu_phase0_1_data_prep.ipynb`, SEED=42)을 그대로 재현해 test 사건(WCB005)과 일반 대화 15%를 따로 보고합니다. 논문·보고에는 ① test 분할 값을 쓰고, 양성 22건·사건 1개라 방향성 지표임을 함께 적습니다. 전체 5만 건 추론은 CPU 버스트 용량을 많이 쓰므로 검사가 없을 때 돌리거나 `--quick`(약 8천 건)을 씁니다. 결과는 `eval_results.xlsx`.
+
+```bash
+python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx --model-dir models/stage2_domain_final --quick
+python eval_metrics.py 왕따방_AI학습용_박예슬검토완료.xlsx --model-dir models/stage2_domain_final --with-bystander   # 67건이 OpenAI로 전송됨
+```
+
 **설정값 (환경변수)**
 
 | 변수 | 기본값 | 의미 |
