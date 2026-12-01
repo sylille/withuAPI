@@ -32,10 +32,29 @@ from sklearn.metrics import (precision_recall_fscore_support, confusion_matrix,
 
 
 # ---------------------------------------------------------------- data
-def load_gold(path):
+# 코퍼스의 홀자모(ㅋㅋ·ㅇㅈ·ㄹㅇ·ㅅㅂ …)는 첫가끝 자모(U+1100대, 예: ᄏ U+110F)로 저장돼 있다 (메시지 6,808개).
+# 휴대폰 키보드는 호환 자모(ㅋ U+314B)를 보내므로, 실제 앱 입력과 같게 바꿔서 평가한다.
+# 호환 자모를 NFKC하면 첫가끝 자모가 되므로 그 반대 표를 만든다. --raw-jamo면 바꾸지 않는다.
+import unicodedata
+_TO_COMPAT = {}
+for _o in range(0x3131, 0x318F):
+    _k = unicodedata.normalize("NFKC", chr(_o))
+    if len(_k) == 1 and 0x1100 <= ord(_k) <= 0x11FF:
+        _TO_COMPAT.setdefault(ord(_k), chr(_o))
+
+
+def to_compat_jamo(t: str) -> str:
+    return unicodedata.normalize("NFC", t).translate(_TO_COMPAT)
+
+
+def load_gold(path, raw_jamo=False):
     df = pd.read_excel(path)
     df = df[df["행유형"].astype(str) == "message"].copy()
     df["내용"] = df["내용"].fillna("").astype(str)
+    if not raw_jamo:
+        new = df["내용"].map(to_compat_jamo)
+        print(f"홀자모를 키보드 자모로 바꿈: 메시지 {int((new != df['내용']).sum()):,}개 (예: ᄏᄏ→ㅋㅋ)")
+        df["내용"] = new
     lab = df["메시지_유해행위라벨"].astype(str).str.strip()
     df["y"] = np.where(lab == "1", 1, np.where(lab.isin(["0", "0(1차)"]), 0, -1))
     df["수동확인"] = lab.isin(["0", "1"])
@@ -168,6 +187,7 @@ def main():
     ap.add_argument("--with-bystander", action="store_true")
     ap.add_argument("--only-bystander", action="store_true", help="모듈 A를 건너뛰고 모듈 D만 (--with-bystander 포함)")
     ap.add_argument("--withu-root", default="~/Downloads")
+    ap.add_argument("--raw-jamo", action="store_true", help="코퍼스의 첫가끝 자모(ᄏ)를 그대로 둔다 (예전 결과 재현용)")
     ap.add_argument("--out", default="eval_results.xlsx")
     a = ap.parse_args()
     if a.only_bystander:
@@ -181,7 +201,7 @@ def main():
             thrs.append(float(t)); print(f"eval_metrics.json 임계값 {t:.4f} 도 함께 보고")
     main_thr = thrs[0]
 
-    df = load_gold(a.xlsx)
+    df = load_gold(a.xlsx, a.raw_jamo)
     sheets = {}
     if not a.only_bystander:
         sheets = module_a(a, df, thrs, main_thr)
